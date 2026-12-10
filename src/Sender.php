@@ -5,6 +5,7 @@ namespace Arquivei\Events\Sender;
 use Arquivei\Events\Sender\Exceptions\SendEventException;
 use Arquivei\Events\Sender\Exceptions\EmptyExportersException;
 use Arquivei\Events\Sender\Exporters\ExporterInterface;
+use Arquivei\Events\Sender\Exporters\HeadersAwareExporterInterface;
 use Arquivei\Events\Sender\Schemas\BaseSchema;
 
 class Sender
@@ -16,7 +17,7 @@ class Sender
         $this->exporters = $exporters;
     }
 
-    public function push(BaseSchema $schema, string $stream, string $key = null): void
+    public function push(BaseSchema $schema, string $stream, string $key = null, array $headers = []): void
     {
         if (empty($this->exporters)) {
             throw new EmptyExportersException();
@@ -24,7 +25,11 @@ class Sender
 
         foreach ($this->exporters as $exporter) {
             try {
-                $exporter->push($schema, $stream, $key);
+                if ($headers !== [] && $exporter instanceof HeadersAwareExporterInterface) {
+                    $exporter->pushWithHeaders($schema, $stream, $key, $headers);
+                } else {
+                    $exporter->push($schema, $stream, $key);
+                }
                 return;
             } catch (\Exception $exception) {
                 continue;

@@ -5,7 +5,7 @@ namespace Arquivei\Events\Sender\Exporters;
 use Arquivei\Events\Sender\Exceptions\FailedSenderToKafkaException;
 use Arquivei\Events\Sender\Schemas\BaseSchema;
 
-class Kafka implements ExporterInterface
+class Kafka implements HeadersAwareExporterInterface
 {
     private $topic;
     private $stream;
@@ -20,9 +20,25 @@ class Kafka implements ExporterInterface
 
     public function push(BaseSchema $schema, string $stream, ?string $key): void
     {
+        $this->pushWithHeaders($schema, $stream, $key, []);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    public function pushWithHeaders(BaseSchema $schema, string $stream, ?string $key, array $headers): void
+    {
+        $headers = $this->normalizeHeaders($headers);
+
         try {
             $topic = $this->getTopic($stream);
-            $topic->produce(RD_KAFKA_PARTITION_UA, 0, $schema->getParser()->toJson(), $key);
+            $payload = $schema->getParser()->toJson();
+
+            if ($headers === []) {
+                $topic->produce(RD_KAFKA_PARTITION_UA, 0, $payload, $key);
+            } else {
+                $topic->producev(RD_KAFKA_PARTITION_UA, 0, $payload, $key, $headers);
+            }
 
             if (method_exists($this->producer, 'flush')) {
                 $this->producer->flush($this->timeout);
@@ -33,6 +49,24 @@ class Kafka implements ExporterInterface
                 $exception
             );
         }
+    }
+
+    /**
+     * Headers Kafka são pares string => string; qualquer outro tipo é rejeitado
+     * para não enviar um header silenciosamente diferente do pretendido.
+     *
+     * @param array<mixed> $headers
+     * @return array<string, string>
+     */
+    private function normalizeHeaders(array $headers): array
+    {
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || $name === '' || !is_string($value)) {
+                throw new \InvalidArgumentException('Kafka headers must be a map of non-empty string name => string value');
+            }
+        }
+
+        return $headers;
     }
 
     private function setConf(array $config): \RdKafka\Conf
